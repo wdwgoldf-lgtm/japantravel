@@ -1,0 +1,172 @@
+@import "tailwindcss";
+
+@layer base {
+  :root {
+    --font-serif: 'Cormorant Garamond', 'Noto Serif TC', Georgia, serif;
+    --font-sans: 'Noto Sans TC', -apple-system, BlinkMacSystemFont, sans-serif;
+    --font-mono: 'JetBrains Mono', monospace;
+  }
+
+  body {
+    font-family: var(--font-sans);
+    background-color: #08080a;
+    color: #f4efe6;
+    overflow-x: hidden;
+  }
+
+  h1, h2, h3, .font-editorial {
+    font-family: var(--font-serif);
+  }
+}
+
+/* 高質感燙金字體 (Metallic Gold Foil Typography) */
+.text-gold-foil {
+  background: linear-gradient(
+    135deg,
+    #b68a35 0%,
+    #f6e2a1 28%,
+    #d4af37 50%,
+    #fff1c1 72%,
+    #aa7c24 100%
+  );
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+  text-shadow: 0 2px 24px rgba(212, 175, 55, 0.16);
+}
+
+.text-gold-subtle {
+  background: linear-gradient(120deg, #d4af37 0%, #f5dfa0 55%, #c59830 100%);
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+}
+
+/* 燙金邊框與奢華卡片 */
+.luxury-card {
+  background: linear-gradient(160deg, rgba(22, 22, 27, 0.92) 0%, rgba(12, 12, 15, 0.96) 100%);
+  border: 1px solid rgba(212, 175, 55, 0.18);
+  box-shadow: 0 20px 50px rgba(0, 0, 0, 0.55), inset 0 1px 0 rgba(255, 236, 179, 0.08);
+  backdrop-filter: blur(18px);
+}
+
+.luxury-card-hover {
+  transition: all 0.35s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.luxury-card-hover:hover {
+  border-color: rgba(212, 175, 55, 0.45);
+  box-shadow: 0 24px 60px rgba(0, 0, 0, 0.65), 0 0 28px rgba(212, 175, 55, 0.12), inset 0 1px 0 rgba(255, 236, 179, 0.18);
+  transform: translateY(-2px);
+}
+
+.gold-divider {
+  height: 1px;
+  background: linear-gradient(90deg, transparent 0%, rgba(212, 175, 55, 0.45) 50%, transparent 100%);
+}
+
+.btn-gold-foil {
+  background: linear-gradient(135deg, #c69a3b 0%, #f1d78a 48%, #b98929 100%);
+  color: #11100c;
+  font-weight: 600;
+  box-shadow: 0 8px 24px rgba(212, 175, 55, 0.25), inset 0 1px 0 rgba(255, 255, 255, 0.45);
+  transition: all 0.28s ease;
+}
+
+.btn-gold-foil:hover {
+  filter: brightness(1.08);
+  box-shadow: 0 12px 32px rgba(212, 175, 55, 0.38), inset 0 1px 0 rgba(255, 255, 255, 0.65);
+  transform: translateY(-1px);
+}
+
+/* 細緻捲軸 */
+::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+
+::-webkit-scrollbar-track {
+  background: #0a0a0d;
+}
+
+::-webkit-scrollbar-thumb {
+  background: rgba(212, 175, 55, 0.28);
+  border-radius: 999px;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: rgba(212, 175, 55, 0.55);
+}
+
+/* Leaflet 暗金奢華地圖自訂樣式 */
+.leaflet-container {
+  background: #0b0d12 !important;
+  font-family: var(--font-sans) !important;
+  cursor: grab !important;
+  touch-action: none !important;
+}
+
+.leaflet-container:active {
+  cursor: grabbing !important;
+}
+
+/* 將真實街道圖磚調色成高級暖黑金質感，保留所有道路、山脈、水系與地名細節 */
+.tile-luxury-dark {
+  filter: invert(92%) hue-rotate(180deg) brightness(0.92) contrast(1.08) saturate(0.75);
+}
+
+.tile-satellite-mood {
+  filter: brightness(0.84) contrast(1.08) saturate(0.92);
+}
+
+.tile-gsi-dark {
+  filter: invert(90%) hue-rotate(180deg) brightness(0.9) contrast(1.05) sepia(18%);
+}
+
+.leaflet-popup-content-wrapper {
+  background: rgba(14, 14, 18, 0.96) !important;
+  color: #f4efe6 !important;
+  border: 1px solid rgba(212, 175, 55, 0.38) !important;
+  border-radius: 14px !important;
+  box-shadow: 0 20px 45px rgba(0, 0, 0, 0.75), 0 0 20px rgba(212, 175, 55, 0.14) !important;
+  backdrop-filter: blur(16px);
+  padding: 0 !important;
+}
+
+.leaflet-popup-content {
+  margin: 0 !important;
+  min-width: 260px;
+}
+
+.leaflet-popup-tip {
+  background: rgba(14, 14, 18, 0.96) !important;
+  border: 1px solid rgba(212, 175, 55, 0.38) !important;
+}
+
+.leaflet-popup-close-button {
+  color: #d4af37 !important;
+  top: 8px !important;
+  right: 10px !important;
+  font-size: 18px !important;
+}
+
+.leaflet-control-zoom a {
+  background: rgba(15, 15, 20, 0.9) !important;
+  color: #e5c97b !important;
+  border-color: rgba(212, 175, 55, 0.25) !important;
+}
+
+.leaflet-control-zoom a:hover {
+  background: rgba(35, 30, 20, 0.95) !important;
+  color: #fff3cf !important;
+}
+
+.leaflet-control-attribution {
+  background: rgba(8, 8, 10, 0.7) !important;
+  color: rgba(244, 239, 230, 0.45) !important;
+  font-size: 10px !important;
+}
+
+.leaflet-control-attribution a {
+  color: rgba(212, 175, 55, 0.65) !important;
+}
