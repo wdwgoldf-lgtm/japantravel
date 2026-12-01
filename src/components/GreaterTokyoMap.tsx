@@ -327,7 +327,7 @@ export const GreaterTokyoMap: React.FC<GreaterTokyoMapProps> = ({
   };
 
   return (
-    <div className="relative w-full h-[460px] lg:h-[560px] rounded-2xl overflow-hidden luxury-card">
+    <div className="relative w-full h-[460px] lg:h-[620px] rounded-2xl overflow-hidden luxury-card">
       {baseStyle === 'google_maps' && googleKey.trim() ? (
         <GoogleMapsCanvas
           apiKey={googleKey.trim()}

@@ -11,16 +11,17 @@ import {
 } from 'lucide-react';
 import { FOLIAGE_SPOTS, ILLUMINATION_EVENTS, TRAVEL_PROJECTS } from './data/foliageAndEvents';
 import { ROUTE_PRESETS } from './data/routePresets';
-import type { DayEnrichedDetail, DayPlan } from './types/travel';
+import type { DayEnrichedDetail, DayPlan, RoutePreset } from './types/travel';
 import { GreaterTokyoMap } from './components/GreaterTokyoMap';
 import { FoliageAndEventsPanel } from './components/FoliageAndEventsPanel';
-import { ItineraryBuilder } from './components/ItineraryBuilder';
+import { RoutePresetHeader, ItineraryTimeline } from './components/ItineraryBuilder';
 import { DayDetailDrawer } from './components/DayDetailDrawer';
 
 export function App() {
   const [showProjectMenu, setShowProjectMenu] = useState(false);
 
-  // 五組路線狀態管理
+  // 五組路線 + AI 客製化路線狀態管理
+  const [presets, setPresets] = useState<RoutePreset[]>(ROUTE_PRESETS);
   const [activePresetId, setActivePresetId] = useState<string>(ROUTE_PRESETS[0].id);
   const [days, setDays] = useState<DayPlan[]>(() =>
     ROUTE_PRESETS[0].days.map((d) => ({ ...d }))
@@ -36,13 +37,28 @@ export function App() {
   const [drawerMode, setDrawerMode] = useState<'single' | 'dossier'>('single');
   const [activeDetailDayIndex, setActiveDetailDayIndex] = useState(0);
 
-  const handleSelectPreset = useCallback((presetId: string) => {
-    const found = ROUTE_PRESETS.find((p) => p.id === presetId);
-    if (!found) return;
-    setActivePresetId(presetId);
-    setDays(found.days.map((d) => ({ ...d })));
+  const handleSelectPreset = useCallback(
+    (presetId: string) => {
+      const found = presets.find((p) => p.id === presetId);
+      if (!found) return;
+      setActivePresetId(presetId);
+      setDays(found.days.map((d) => ({ ...d })));
+      setSelectedDayIndex(0);
+      setFocusedCoords([35.62, 139.35]);
+      setFocusedZoom(8);
+    },
+    [presets]
+  );
+
+  const handleApplyCustomRoute = useCallback((newPreset: RoutePreset) => {
+    setPresets((prev) => {
+      const withoutOldAi = prev.filter((p) => p.code !== 'AI CUSTOM');
+      return [newPreset, ...withoutOldAi];
+    });
+    setActivePresetId(newPreset.id);
+    setDays(newPreset.days.map((d) => ({ ...d })));
     setSelectedDayIndex(0);
-    setFocusedCoords([35.62, 139.35]);
+    setFocusedCoords(newPreset.days[0]?.coords ?? [35.62, 139.35]);
     setFocusedZoom(8);
   }, []);
 
@@ -216,22 +232,33 @@ export function App() {
           </div>
         </section>
 
-        {/* 地圖與情報雙欄區 */}
-        <section className="space-y-4">
+        {/* 上方：五組奢華策展路徑・任意拖曳調換順序 + AI 重新生成新路徑 */}
+        <RoutePresetHeader
+          presets={presets}
+          activePresetId={activePresetId}
+          days={days}
+          onSelectPreset={handleSelectPreset}
+          onResetPreset={handleResetPreset}
+          onOpenFullDossier={handleOpenFullDossier}
+          onApplyCustomRoute={handleApplyCustomRoute}
+        />
+
+        {/* 中間核心雙欄區：左側互動地圖 + 右側 Day 1 ~ Day 10 直接對照 */}
+        <section id="map-itinerary-section" className="space-y-4">
           <div className="flex items-center justify-between">
             <div className="flex items-center gap-2">
               <MapIcon className="w-4 h-4 text-[#d4af37]" />
               <h2 className="font-editorial text-xl lg:text-2xl font-semibold text-[#fbf6ec]">
-                大關東紅葉排名・點燈儀式・行程航線互動地圖
+                大關東互動地圖 × 十日行程即時對照
               </h2>
             </div>
             <span className="text-xs text-[#9f9789] hidden sm:inline">
-              點擊右側榜單或地圖標記，即時查看最佳觀賞期與點燈時間
+              點擊右側 Day 1–10 或拖曳調換順序，左側地圖航線與標記即時連動
             </span>
           </div>
 
-          <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-stretch">
-            <div className="lg:col-span-7">
+          <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
+            <div className="lg:col-span-7 lg:sticky lg:top-20">
               <GreaterTokyoMap
                 foliageSpots={FOLIAGE_SPOTS}
                 illuminationEvents={ILLUMINATION_EVENTS}
@@ -244,10 +271,13 @@ export function App() {
             </div>
 
             <div className="lg:col-span-5">
-              <FoliageAndEventsPanel
-                foliageSpots={FOLIAGE_SPOTS}
-                illuminationEvents={ILLUMINATION_EVENTS}
-                onFocusMap={handleFocusMap}
+              <ItineraryTimeline
+                activePreset={presets.find((p) => p.id === activePresetId) ?? presets[0]}
+                days={days}
+                selectedDayIndex={selectedDayIndex}
+                onReorderDays={handleReorderDays}
+                onSelectDay={handleSelectDay}
+                onOpenDayDetail={handleOpenDayDetail}
               />
             </div>
           </div>
@@ -255,18 +285,17 @@ export function App() {
 
         <div className="gold-divider" />
 
-        {/* 五組 10 天行程規劃與拖曳排序區 */}
-        <ItineraryBuilder
-          presets={ROUTE_PRESETS}
-          activePresetId={activePresetId}
-          days={days}
-          selectedDayIndex={selectedDayIndex}
-          onSelectPreset={handleSelectPreset}
-          onReorderDays={handleReorderDays}
-          onResetPreset={handleResetPreset}
-          onSelectDay={handleSelectDay}
-          onOpenDayDetail={handleOpenDayDetail}
-          onOpenFullDossier={handleOpenFullDossier}
+        {/* 下方：紅葉熱門排名 (18) & 點燈與聖誕造景 (12) */}
+        <FoliageAndEventsPanel
+          foliageSpots={FOLIAGE_SPOTS}
+          illuminationEvents={ILLUMINATION_EVENTS}
+          onFocusMap={(coords, zoom) => {
+            handleFocusMap(coords, zoom);
+            document.getElementById('map-itinerary-section')?.scrollIntoView({
+              behavior: 'smooth',
+              block: 'start',
+            });
+          }}
         />
       </main>
 

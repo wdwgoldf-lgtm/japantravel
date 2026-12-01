@@ -26,7 +26,7 @@ export const FoliageAndEventsPanel: React.FC<FoliageAndEventsPanelProps> = ({
   }, [foliageSpots, onlyLateNovPeak, onlyNightLightUp]);
 
   return (
-    <section className="luxury-card rounded-2xl p-5 lg:p-6 flex flex-col h-[560px]">
+    <section className="luxury-card rounded-2xl p-5 lg:p-6 flex flex-col">
       {/* 頁籤切換 */}
       <div className="flex items-center justify-between gap-2 pb-4 border-b border-[#d4af37]/15">
         <div className="flex items-center gap-2 bg-[#0c0c10] p-1 rounded-xl border border-[#d4af37]/20">
@@ -83,8 +83,8 @@ export const FoliageAndEventsPanel: React.FC<FoliageAndEventsPanelProps> = ({
         </div>
       )}
 
-      {/* 列表內容 */}
-      <div className="flex-1 overflow-y-auto pr-1.5 space-y-3 mt-1">
+      {/* 列表內容（下方全寬多欄排版） */}
+      <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3 mt-3">
         {activeTab === 'foliage' ? (
           filteredFoliage.map((spot) => (
             <div
@@ -163,7 +163,7 @@ export const FoliageAndEventsPanel: React.FC<FoliageAndEventsPanelProps> = ({
             <div
               key={ev.id}
               onClick={() => onFocusMap(ev.coords, 13)}
-              className="group p-3.5 rounded-xl bg-[#111116]/90 border border-[#d4af37]/15 hover:border-[#d4af37]/50 transition-all cursor-pointer mt-2"
+              className="group p-3.5 rounded-xl bg-[#111116]/90 border border-[#d4af37]/15 hover:border-[#d4af37]/50 transition-all cursor-pointer"
             >
               <div className="flex items-start justify-between gap-2">
                 <div>

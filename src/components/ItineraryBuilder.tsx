@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useState } from 'react';
 import {
   DndContext,
   closestCenter,
@@ -29,9 +29,14 @@ import {
   Mountain,
   MapPin,
   BookOpen,
+  Wand2,
+  Loader2,
+  KeyRound,
+  AlertCircle,
 } from 'lucide-react';
 import type { DayPlan, RoutePreset } from '../types/travel';
 import { analyzeKawaguchikoStay, computeDayMeta } from '../utils/itineraryLogic';
+import { generateCustomRouteWithGemini } from '../services/geminiService';
 
 interface SortableDayCardProps {
   day: DayPlan;
@@ -212,39 +217,317 @@ const SortableDayCard: React.FC<SortableDayCardProps> = ({
   );
 };
 
-interface ItineraryBuilderProps {
+const AI_ROUTE_PROMPTS = [
+  '河口湖連泊 2 晚看逆富士，搭配箱根溫泉與最後 3 天東京聖誕點燈購物',
+  '想要深度古都與山林賞楓：日光東照宮、輕井澤雲場池、鎌倉古寺與橫濱夜景',
+  '慢步調奢華美食之旅：少換飯店，東京安縵＋河口湖虹夕諾雅＋銀座米其林與咖啡巡禮',
+];
+
+export interface RoutePresetHeaderProps {
   presets: RoutePreset[];
   activePresetId: string;
   days: DayPlan[];
-  selectedDayIndex: number | null;
   onSelectPreset: (presetId: string) => void;
-  onReorderDays: (oldIndex: number, newIndex: number) => void;
   onResetPreset: () => void;
-  onSelectDay: (index: number) => void;
-  onOpenDayDetail: (index: number) => void;
   onOpenFullDossier: () => void;
+  onApplyCustomRoute: (preset: RoutePreset) => void;
 }
 
-export const ItineraryBuilder: React.FC<ItineraryBuilderProps> = ({
+export const RoutePresetHeader: React.FC<RoutePresetHeaderProps> = ({
   presets,
   activePresetId,
   days,
-  selectedDayIndex,
   onSelectPreset,
-  onReorderDays,
   onResetPreset,
+  onOpenFullDossier,
+  onApplyCustomRoute,
+}) => {
+  const [showAiRoutePanel, setShowAiRoutePanel] = useState(false);
+  const [aiPrompt, setAiPrompt] = useState('');
+  const [apiKey, setApiKey] = useState(
+    () => (import.meta.env.VITE_GEMINI_API_KEY as string | undefined) ?? ''
+  );
+  const [isGenerating, setIsGenerating] = useState(false);
+  const [aiError, setAiError] = useState<string | null>(null);
+  const [aiSuccessName, setAiSuccessName] = useState<string | null>(null);
+
+  const kawaguchikoStatus = analyzeKawaguchikoStay(days);
+  const carDaysCount = days.filter(
+    (_, idx) => computeDayMeta(days, idx).transportMode === 'rental_car'
+  ).length;
+
+  const handleGenerateRoute = async () => {
+    const trimmedPrompt = aiPrompt.trim();
+    if (!trimmedPrompt) {
+      setAiError('請輸入您想調整或重新規劃的旅行想法，例如想去的城市、步調或住宿偏好。');
+      return;
+    }
+    if (!apiKey.trim()) {
+      setAiError('請輸入 Gemini API Key（或於 Vercel 設定 VITE_GEMINI_API_KEY），即可由 AI 生成新路徑。');
+      return;
+    }
+
+    setIsGenerating(true);
+    setAiError(null);
+    setAiSuccessName(null);
+
+    try {
+      const newPreset = await generateCustomRouteWithGemini(trimmedPrompt, days, apiKey.trim());
+      onApplyCustomRoute(newPreset);
+      setAiSuccessName(newPreset.name);
+      setShowAiRoutePanel(false);
+    } catch (err) {
+      setAiError(
+        err instanceof Error ? err.message : 'AI 生成新路徑失敗，請確認 API Key 或稍後再試'
+      );
+    } finally {
+      setIsGenerating(false);
+    }
+  };
+
+  return (
+    <section className="luxury-card rounded-2xl p-5 lg:p-6">
+      <div className="flex flex-wrap items-end justify-between gap-4 mb-5">
+        <div>
+          <div className="text-[11px] tracking-[0.22em] uppercase text-[#d4af37] font-semibold">
+            CURATED 10-DAY ITINERARIES · 2027.11.21 (SUN) — 11.30 (TUE)
+          </div>
+          <h2 className="font-editorial text-2xl lg:text-3xl font-semibold text-gold-foil mt-1">
+            五組奢華策展路徑・任意拖曳調換順序
+          </h2>
+        </div>
+
+        <div className="flex flex-wrap items-center gap-2.5">
+          <button
+            onClick={() => setShowAiRoutePanel((prev) => !prev)}
+            className={`flex items-center gap-1.5 px-3.5 py-2 rounded-xl border text-xs font-medium transition-all cursor-pointer ${
+              showAiRoutePanel
+                ? 'bg-[#d4af37]/20 border-[#d4af37] text-[#f6e2a1]'
+                : 'bg-[#14141a] border-[#d4af37]/40 text-[#f6e2a1] hover:bg-[#d4af37]/15'
+            }`}
+          >
+            <Wand2 className="w-3.5 h-3.5 text-[#d4af37]" />
+            <span>{showAiRoutePanel ? '收合 AI 新路徑對話' : '和 AI 說・重新生成新路徑'}</span>
+          </button>
+
+          <button
+            onClick={onResetPreset}
+            className="flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-[#14141a] border border-[#d4af37]/25 text-xs text-[#cfc6b6] hover:text-[#f6e2a1] hover:border-[#d4af37]/60 transition-all cursor-pointer"
+          >
+            <RotateCcw className="w-3.5 h-3.5" />
+            <span>恢復預設順序</span>
+          </button>
+
+          <button
+            onClick={onOpenFullDossier}
+            className="btn-gold-foil flex items-center gap-1.5 px-4 py-2 rounded-xl text-xs cursor-pointer"
+          >
+            <BookOpen className="w-3.5 h-3.5" />
+            <span>確定行程・一鍵細化十日全覽</span>
+          </button>
+        </div>
+      </div>
+
+      {/* AI 對話重新生成新路徑面板 */}
+      {showAiRoutePanel && (
+        <div className="mb-5 p-4 lg:p-5 rounded-2xl bg-gradient-to-br from-[#19160e] to-[#0f0f15] border border-[#d4af37]/45 space-y-3">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex items-center gap-2 text-sm font-semibold text-[#f6e2a1]">
+              <Sparkles className="w-4 h-4 text-[#d4af37]" />
+              <span>告訴 AI 您的旅行渴望，即時重繪 10 天新路徑與地圖航線</span>
+            </div>
+            <span className="text-[11px] text-[#a9a192]">
+              生成後將自動更新右側 Day 1–10 與下方地圖 D1–D10 標示
+            </span>
+          </div>
+
+          <div className="flex flex-wrap gap-1.5">
+            {AI_ROUTE_PROMPTS.map((sample, i) => (
+              <button
+                key={i}
+                type="button"
+                onClick={() => setAiPrompt(sample)}
+                className="text-left text-[11px] px-2.5 py-1 rounded-full bg-white/[0.04] hover:bg-[#d4af37]/15 border border-[#d4af37]/25 text-[#ded6c8] hover:text-[#f6e2a1] transition-all cursor-pointer"
+              >
+                ✦ {sample}
+              </button>
+            ))}
+          </div>
+
+          <div className="grid grid-cols-1 lg:grid-cols-12 gap-3">
+            <div className="lg:col-span-8">
+              <textarea
+                rows={2}
+                value={aiPrompt}
+                onChange={(e) => setAiPrompt(e.target.value)}
+                placeholder="例如：我想第 2–3 天住輕井澤、第 4–5 天河口湖連泊看富士山、第 6 天箱根溫泉，最後四天回東京看聖誕點燈與逛銀座..."
+                className="w-full px-3.5 py-2.5 rounded-xl bg-[#0b0b10] border border-white/15 text-xs text-white placeholder-[#7d766a] focus:outline-none focus:border-[#d4af37]"
+              />
+            </div>
+
+            <div className="lg:col-span-4 flex flex-col justify-between gap-2">
+              {!import.meta.env.VITE_GEMINI_API_KEY && (
+                <div className="relative">
+                  <KeyRound className="w-3.5 h-3.5 text-[#d4af37] absolute left-3 top-1/2 -translate-y-1/2" />
+                  <input
+                    type="password"
+                    value={apiKey}
+                    onChange={(e) => setApiKey(e.target.value)}
+                    placeholder="輸入 Gemini API Key (僅存於本次記憶體)"
+                    className="w-full pl-8 pr-3 py-2 rounded-xl bg-[#0b0b10] border border-white/15 text-xs text-white focus:outline-none focus:border-[#d4af37]"
+                  />
+                </div>
+              )}
+
+              <button
+                type="button"
+                disabled={isGenerating}
+                onClick={handleGenerateRoute}
+                className="btn-gold-foil w-full flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl text-xs cursor-pointer disabled:opacity-60"
+              >
+                {isGenerating ? (
+                  <>
+                    <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                    <span>AI 策展並繪製地圖中...</span>
+                  </>
+                ) : (
+                  <>
+                    <Wand2 className="w-3.5 h-3.5" />
+                    <span>生成全新十日路徑並畫上地圖</span>
+                  </>
+                )}
+              </button>
+            </div>
+          </div>
+
+          {aiError && (
+            <div className="flex items-center gap-2 text-xs text-rose-300 bg-rose-500/10 border border-rose-500/30 rounded-lg px-3 py-2">
+              <AlertCircle className="w-4 h-4 shrink-0" />
+              <span>{aiError}</span>
+            </div>
+          )}
+        </div>
+      )}
+
+      {aiSuccessName && (
+        <div className="mb-4 flex items-center gap-2 text-xs text-emerald-300 bg-emerald-500/10 border border-emerald-500/30 rounded-xl px-3.5 py-2.5">
+          <CheckCircle2 className="w-4 h-4 shrink-0" />
+          <span>
+            已為您生成全新路徑「<strong>{aiSuccessName}</strong>」，並於地圖完成 D1–D10 航線與座標標示！
+          </span>
+        </div>
+      )}
+
+      {/* 五組（含 AI 生成）路線橫向卡片 */}
+      <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-5 gap-3">
+        {presets.map((preset) => {
+          const active = preset.id === activePresetId;
+          const isAiCustom = preset.code === 'AI CUSTOM';
+          return (
+            <button
+              key={preset.id}
+              onClick={() => onSelectPreset(preset.id)}
+              className={`text-left p-4 rounded-xl border transition-all cursor-pointer flex flex-col justify-between ${
+                active
+                  ? 'bg-gradient-to-br from-[#231d10] to-[#12110e] border-[#d4af37] shadow-lg shadow-[#d4af37]/15'
+                  : 'bg-[#0e0e13]/85 border-[#d4af37]/15 hover:border-[#d4af37]/45'
+              }`}
+            >
+              <div>
+                <div className="flex items-center justify-between gap-2">
+                  <span
+                    className={`font-mono text-[10px] tracking-widest px-2 py-0.5 rounded ${
+                      active
+                        ? 'bg-[#d4af37] text-[#111] font-bold'
+                        : isAiCustom
+                        ? 'bg-emerald-500/20 text-emerald-300 border border-emerald-400/30'
+                        : 'bg-[#1a1a22] text-[#d4af37]'
+                    }`}
+                  >
+                    {preset.code}
+                  </span>
+                  {active && <span className="text-[10px] text-[#f6e2a1]">● 使用中</span>}
+                </div>
+                <h3 className="font-editorial text-base font-semibold text-[#fbf6ec] mt-2.5 leading-snug">
+                  {preset.name}
+                </h3>
+                <p className="text-[11px] text-[#a9a192] mt-1.5 line-clamp-2 leading-relaxed">
+                  {preset.tagline}
+                </p>
+              </div>
+              <div className="mt-3 pt-2 border-t border-white/5 text-[10px] text-[#d4af37]/90">
+                {preset.accentNote.split('·')[0]}
+              </div>
+            </button>
+          );
+        })}
+      </div>
+
+      {/* 智慧狀態儀表板 */}
+      <div className="mt-5 p-3.5 rounded-xl bg-[#0a0a0e] border border-[#d4af37]/20 flex flex-wrap items-center justify-between gap-3 text-xs">
+        <div className="flex flex-wrap items-center gap-4">
+          <div className="flex items-center gap-1.5">
+            {kawaguchikoStatus.isConsecutiveTwoNights ? (
+              <CheckCircle2 className="w-4 h-4 text-emerald-400" />
+            ) : (
+              <AlertTriangle className="w-4 h-4 text-amber-400" />
+            )}
+            <span className="text-[#e6dfd1]">
+              河口湖連泊檢查：
+              {kawaguchikoStatus.isConsecutiveTwoNights ? (
+                <strong className="text-emerald-300">
+                  已連泊 2 晚（Day {kawaguchikoStatus.dayNumbers.join(' & ')}）
+                </strong>
+              ) : (
+                <strong className="text-amber-300">
+                  目前為 Day {kawaguchikoStatus.dayNumbers.join(', ') || '未安排'}
+                  （可拖曳相鄰或請 AI 調整）
+                </strong>
+              )}
+            </span>
+          </div>
+
+          <span className="text-white/15 hidden sm:inline">|</span>
+
+          <div className="flex items-center gap-1.5 text-[#d6cfc2]">
+            <Car className="w-4 h-4 text-[#d4af37]" />
+            <span>
+              智慧交通：需租車 <strong className="text-[#f6e2a1]">{carDaysCount}</strong> 天 ·
+              都心 / JR 特快免租車{' '}
+              <strong className="text-emerald-300">{days.length - carDaysCount}</strong> 天
+            </span>
+          </div>
+        </div>
+
+        <div className="text-[11px] text-[#9f9789]">
+          提示：按住左側 <span className="text-[#d4af37]">⋮⋮</span> 拖曳卡片，地圖航線與租車段落將自動重新計算
+        </div>
+      </div>
+    </section>
+  );
+};
+
+export interface ItineraryTimelineProps {
+  activePreset: RoutePreset;
+  days: DayPlan[];
+  selectedDayIndex: number | null;
+  onReorderDays: (oldIndex: number, newIndex: number) => void;
+  onSelectDay: (index: number) => void;
+  onOpenDayDetail: (index: number) => void;
+}
+
+export const ItineraryTimeline: React.FC<ItineraryTimelineProps> = ({
+  activePreset,
+  days,
+  selectedDayIndex,
+  onReorderDays,
   onSelectDay,
   onOpenDayDetail,
-  onOpenFullDossier,
 }) => {
   const sensors = useSensors(
     useSensor(PointerSensor, { activationConstraint: { distance: 6 } }),
     useSensor(KeyboardSensor, { coordinateGetter: sortableKeyboardCoordinates })
   );
-
-  const activePreset = presets.find((p) => p.id === activePresetId) ?? presets[0];
-  const kawaguchikoStatus = analyzeKawaguchikoStay(days);
-  const carDaysCount = days.filter((_, idx) => computeDayMeta(days, idx).transportMode === 'rental_car').length;
 
   const handleDragEnd = (event: DragEndEvent) => {
     const { active, over } = event;
@@ -265,134 +548,23 @@ export const ItineraryBuilder: React.FC<ItineraryBuilderProps> = ({
   };
 
   return (
-    <section className="space-y-6">
-      {/* 五組建議遊玩路徑選擇器 */}
-      <div className="luxury-card rounded-2xl p-5 lg:p-6">
-        <div className="flex flex-wrap items-end justify-between gap-4 mb-5">
-          <div>
-            <div className="text-[11px] tracking-[0.22em] uppercase text-[#d4af37] font-semibold">
-              CURATED 10-DAY ITINERARIES · 2027.11.21 (SUN) — 11.30 (TUE)
-            </div>
-            <h2 className="font-editorial text-2xl lg:text-3xl font-semibold text-gold-foil mt-1">
-              五組奢華策展路徑・任意拖曳調換順序
-            </h2>
+    <div className="luxury-card rounded-2xl p-4 lg:p-5 flex flex-col lg:h-[620px]">
+      <div className="pb-3 mb-3 border-b border-[#d4af37]/15 flex flex-wrap items-center justify-between gap-2 shrink-0">
+        <div>
+          <div className="text-[10px] tracking-[0.18em] uppercase text-[#d4af37] font-semibold">
+            {activePreset.code} · DAY 1 TO DAY 10
           </div>
-
-          <div className="flex items-center gap-2.5">
-            <button
-              onClick={onResetPreset}
-              className="flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-[#14141a] border border-[#d4af37]/25 text-xs text-[#cfc6b6] hover:text-[#f6e2a1] hover:border-[#d4af37]/60 transition-all cursor-pointer"
-            >
-              <RotateCcw className="w-3.5 h-3.5" />
-              <span>恢復預設順序</span>
-            </button>
-
-            <button
-              onClick={onOpenFullDossier}
-              className="btn-gold-foil flex items-center gap-1.5 px-4 py-2 rounded-xl text-xs cursor-pointer"
-            >
-              <BookOpen className="w-3.5 h-3.5" />
-              <span>確定行程・一鍵細化十日全覽</span>
-            </button>
-          </div>
+          <h3 className="font-editorial text-lg font-semibold text-[#fbf6ec] leading-snug">
+            {activePreset.name}
+          </h3>
         </div>
-
-        {/* 五組路線橫向卡片 */}
-        <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-5 gap-3">
-          {presets.map((preset) => {
-            const active = preset.id === activePresetId;
-            return (
-              <button
-                key={preset.id}
-                onClick={() => onSelectPreset(preset.id)}
-                className={`text-left p-4 rounded-xl border transition-all cursor-pointer flex flex-col justify-between ${
-                  active
-                    ? 'bg-gradient-to-br from-[#231d10] to-[#12110e] border-[#d4af37] shadow-lg shadow-[#d4af37]/15'
-                    : 'bg-[#0e0e13]/85 border-[#d4af37]/15 hover:border-[#d4af37]/45'
-                }`}
-              >
-                <div>
-                  <div className="flex items-center justify-between gap-2">
-                    <span
-                      className={`font-mono text-[10px] tracking-widest px-2 py-0.5 rounded ${
-                        active
-                          ? 'bg-[#d4af37] text-[#111] font-bold'
-                          : 'bg-[#1a1a22] text-[#d4af37]'
-                      }`}
-                    >
-                      {preset.code}
-                    </span>
-                    {active && <span className="text-[10px] text-[#f6e2a1]">● 使用中</span>}
-                  </div>
-                  <h3 className="font-editorial text-base font-semibold text-[#fbf6ec] mt-2.5 leading-snug">
-                    {preset.name}
-                  </h3>
-                  <p className="text-[11px] text-[#a9a192] mt-1.5 line-clamp-2 leading-relaxed">
-                    {preset.tagline}
-                  </p>
-                </div>
-                <div className="mt-3 pt-2 border-t border-white/5 text-[10px] text-[#d4af37]/90">
-                  {preset.accentNote.split('·')[0]}
-                </div>
-              </button>
-            );
-          })}
-        </div>
-
-        {/* 智慧狀態儀表板 */}
-        <div className="mt-5 p-3.5 rounded-xl bg-[#0a0a0e] border border-[#d4af37]/20 flex flex-wrap items-center justify-between gap-3 text-xs">
-          <div className="flex flex-wrap items-center gap-4">
-            <div className="flex items-center gap-1.5">
-              {kawaguchikoStatus.isConsecutiveTwoNights ? (
-                <CheckCircle2 className="w-4 h-4 text-emerald-400" />
-              ) : (
-                <AlertTriangle className="w-4 h-4 text-amber-400" />
-              )}
-              <span className="text-[#e6dfd1]">
-                河口湖連泊檢查：
-                {kawaguchikoStatus.isConsecutiveTwoNights ? (
-                  <strong className="text-emerald-300">
-                    已連泊 2 晚（Day {kawaguchikoStatus.dayNumbers.join(' & ')}）
-                  </strong>
-                ) : (
-                  <strong className="text-amber-300">
-                    目前為 Day {kawaguchikoStatus.dayNumbers.join(', ')}（可拖曳相鄰以維持連泊）
-                  </strong>
-                )}
-              </span>
-            </div>
-
-            <span className="text-white/15 hidden sm:inline">|</span>
-
-            <div className="flex items-center gap-1.5 text-[#d6cfc2]">
-              <Car className="w-4 h-4 text-[#d4af37]" />
-              <span>
-                智慧交通：需租車 <strong className="text-[#f6e2a1]">{carDaysCount}</strong> 天 ·
-                都心 / JR 特快免租車{' '}
-                <strong className="text-emerald-300">{days.length - carDaysCount}</strong> 天
-              </span>
-            </div>
-          </div>
-
-          <div className="text-[11px] text-[#9f9789]">
-            提示：按住左側 <span className="text-[#d4af37]">⋮⋮</span> 拖曳卡片，日期與租車段落將自動重新計算
-          </div>
-        </div>
-      </div>
-
-      {/* 當前路線描述 */}
-      <div className="px-1 flex flex-wrap items-center justify-between gap-2 text-xs text-[#bfb7a8]">
-        <span>
-          <strong className="text-[#e5c97b]">適合旅人：</strong>
-          {activePreset.idealFor}
-        </span>
-        <span className="font-mono text-[11px] text-[#9f9789]">{activePreset.enName}</span>
+        <span className="text-[11px] text-[#9f9789]">點擊任一天可即時定位左側地圖</span>
       </div>
 
       {/* 可拖曳排序的 10 天行程時間軸 */}
-      <DndContext sensors={sensors} collisionDetection={closestCenter} onDragEnd={handleDragEnd}>
-        <SortableContext items={days.map((d) => d.id)} strategy={verticalListSortingStrategy}>
-          <div className="space-y-3.5">
+      <div className="flex-1 overflow-y-auto pr-1 space-y-3">
+        <DndContext sensors={sensors} collisionDetection={closestCenter} onDragEnd={handleDragEnd}>
+          <SortableContext items={days.map((d) => d.id)} strategy={verticalListSortingStrategy}>
             {days.map((day, idx) => (
               <SortableDayCard
                 key={day.id}
@@ -406,9 +578,9 @@ export const ItineraryBuilder: React.FC<ItineraryBuilderProps> = ({
                 onMoveStep={handleMoveStep}
               />
             ))}
-          </div>
-        </SortableContext>
-      </DndContext>
-    </section>
+          </SortableContext>
+        </DndContext>
+      </div>
+    </div>
   );
 };
