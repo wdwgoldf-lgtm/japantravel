@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
   DndContext,
   closestCenter,
@@ -33,10 +33,16 @@ import {
   Loader2,
   KeyRound,
   AlertCircle,
+  Send,
+  MessageCircle,
+  Trash2,
 } from 'lucide-react';
-import type { DayPlan, RoutePreset } from '../types/travel';
+import type { DayPlan, RouteChatMessage, RoutePreset } from '../types/travel';
 import { analyzeKawaguchikoStay, computeDayMeta } from '../utils/itineraryLogic';
-import { generateCustomRouteWithGemini } from '../services/geminiService';
+import {
+  discussRouteWithGemini,
+  generateCustomRouteWithGemini,
+} from '../services/geminiService';
 
 interface SortableDayCardProps {
   day: DayPlan;
@@ -233,6 +239,13 @@ export interface RoutePresetHeaderProps {
   onApplyCustomRoute: (preset: RoutePreset) => void;
 }
 
+const INITIAL_WELCOME_MESSAGE: RouteChatMessage = {
+  id: 'welcome',
+  role: 'assistant',
+  content:
+    '您好！我是您的私人旅遊策展總監。我們可以先聊聊這趟 10 天東京與關東秋楓聖誕之旅——例如想在哪裡連泊、偏愛山林溫泉或都會點燈、是否想自駕等。等討論出最理想的方向後，再點下方「依討論共識・生成 10 天新路徑」，我就會幫您一次排好並畫上地圖！',
+};
+
 export const RoutePresetHeader: React.FC<RoutePresetHeaderProps> = ({
   presets,
   activePresetId,
@@ -243,23 +256,76 @@ export const RoutePresetHeader: React.FC<RoutePresetHeaderProps> = ({
   onApplyCustomRoute,
 }) => {
   const [showAiRoutePanel, setShowAiRoutePanel] = useState(false);
-  const [aiPrompt, setAiPrompt] = useState('');
+  const [chatMessages, setChatMessages] = useState<RouteChatMessage[]>([
+    INITIAL_WELCOME_MESSAGE,
+  ]);
+  const [aiInput, setAiInput] = useState('');
   const [apiKey, setApiKey] = useState(
     () => (import.meta.env.VITE_GEMINI_API_KEY as string | undefined) ?? ''
   );
+  const [isDiscussing, setIsDiscussing] = useState(false);
   const [isGenerating, setIsGenerating] = useState(false);
   const [aiError, setAiError] = useState<string | null>(null);
   const [aiSuccessName, setAiSuccessName] = useState<string | null>(null);
+  const chatEndRef = useRef<HTMLDivElement | null>(null);
+
+  useEffect(() => {
+    if (showAiRoutePanel) {
+      chatEndRef.current?.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+    }
+  }, [chatMessages, showAiRoutePanel]);
 
   const kawaguchikoStatus = analyzeKawaguchikoStay(days);
   const carDaysCount = days.filter(
     (_, idx) => computeDayMeta(days, idx).transportMode === 'rental_car'
   ).length;
 
+  const hasUserDiscussion = chatMessages.some((m) => m.role === 'user');
+
+  const handleSendDiscussion = async (overrideText?: string) => {
+    const text = (overrideText ?? aiInput).trim();
+    if (!text) return;
+    if (!apiKey.trim()) {
+      setAiError('請先輸入 Gemini API Key（或於 Vercel 設定 VITE_GEMINI_API_KEY），即可開始與 AI 討論。');
+      return;
+    }
+
+    const userMsg: RouteChatMessage = {
+      id: `user-${Date.now()}`,
+      role: 'user',
+      content: text,
+    };
+    const nextHistory = [...chatMessages, userMsg];
+    setChatMessages(nextHistory);
+    if (!overrideText) setAiInput('');
+    setIsDiscussing(true);
+    setAiError(null);
+
+    try {
+      // 過濾掉初始歡迎詞，或保留讓上下文連貫（僅傳入真實對話起點，確保首則為 user）
+      const apiHistory = nextHistory.filter((m) => m.id !== 'welcome');
+      const reply = await discussRouteWithGemini(apiHistory, days, apiKey.trim());
+      setChatMessages((prev) => [
+        ...prev,
+        {
+          id: `assistant-${Date.now()}`,
+          role: 'assistant',
+          content: reply,
+        },
+      ]);
+    } catch (err) {
+      setAiError(
+        err instanceof Error ? err.message : 'AI 討論回覆失敗，請確認 API Key 或稍後再試'
+      );
+    } finally {
+      setIsDiscussing(false);
+    }
+  };
+
   const handleGenerateRoute = async () => {
-    const trimmedPrompt = aiPrompt.trim();
-    if (!trimmedPrompt) {
-      setAiError('請輸入您想調整或重新規劃的旅行想法，例如想去的城市、步調或住宿偏好。');
+    const pendingInput = aiInput.trim();
+    if (!hasUserDiscussion && !pendingInput) {
+      setAiError('請先和 AI 聊聊您的旅行想法（或點擊上方靈感標籤），再依討論共識生成新路徑！');
       return;
     }
     if (!apiKey.trim()) {
@@ -267,14 +333,41 @@ export const RoutePresetHeader: React.FC<RoutePresetHeaderProps> = ({
       return;
     }
 
+    const messagesForGeneration = pendingInput
+      ? [
+          ...chatMessages.filter((m) => m.id !== 'welcome'),
+          { id: `user-${Date.now()}`, role: 'user' as const, content: pendingInput },
+        ]
+      : chatMessages.filter((m) => m.id !== 'welcome');
+
+    if (pendingInput) {
+      setChatMessages((prev) => [
+        ...prev,
+        { id: `user-${Date.now()}`, role: 'user', content: pendingInput },
+      ]);
+      setAiInput('');
+    }
+
     setIsGenerating(true);
     setAiError(null);
     setAiSuccessName(null);
 
     try {
-      const newPreset = await generateCustomRouteWithGemini(trimmedPrompt, days, apiKey.trim());
+      const newPreset = await generateCustomRouteWithGemini(
+        messagesForGeneration,
+        days,
+        apiKey.trim()
+      );
       onApplyCustomRoute(newPreset);
       setAiSuccessName(newPreset.name);
+      setChatMessages((prev) => [
+        ...prev,
+        {
+          id: `assistant-${Date.now()}`,
+          role: 'assistant',
+          content: `✨ 已依我們的討論共識，為您生成全新十日路徑「${newPreset.name}」並完成地圖 D1–D10 航線標示！您可以繼續在右側拖曳微調順序，或隨時再告訴我需要修改的地方。`,
+        },
+      ]);
       setShowAiRoutePanel(false);
     } catch (err) {
       setAiError(
@@ -283,6 +376,12 @@ export const RoutePresetHeader: React.FC<RoutePresetHeaderProps> = ({
     } finally {
       setIsGenerating(false);
     }
+  };
+
+  const handleResetChat = () => {
+    setChatMessages([INITIAL_WELCOME_MESSAGE]);
+    setAiInput('');
+    setAiError(null);
   };
 
   return (
@@ -328,72 +427,139 @@ export const RoutePresetHeader: React.FC<RoutePresetHeaderProps> = ({
         </div>
       </div>
 
-      {/* AI 對話重新生成新路徑面板 */}
+      {/* AI 多輪討論與重新生成新路徑面板 */}
       {showAiRoutePanel && (
-        <div className="mb-5 p-4 lg:p-5 rounded-2xl bg-gradient-to-br from-[#19160e] to-[#0f0f15] border border-[#d4af37]/45 space-y-3">
+        <div className="mb-5 p-4 lg:p-5 rounded-2xl bg-gradient-to-br from-[#19160e] to-[#0f0f15] border border-[#d4af37]/45 space-y-3.5">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div className="flex items-center gap-2 text-sm font-semibold text-[#f6e2a1]">
-              <Sparkles className="w-4 h-4 text-[#d4af37]" />
-              <span>告訴 AI 您的旅行渴望，即時重繪 10 天新路徑與地圖航線</span>
-            </div>
-            <span className="text-[11px] text-[#a9a192]">
-              生成後將自動更新右側 Day 1–10 與下方地圖 D1–D10 標示
-            </span>
-          </div>
-
-          <div className="flex flex-wrap gap-1.5">
-            {AI_ROUTE_PROMPTS.map((sample, i) => (
-              <button
-                key={i}
-                type="button"
-                onClick={() => setAiPrompt(sample)}
-                className="text-left text-[11px] px-2.5 py-1 rounded-full bg-white/[0.04] hover:bg-[#d4af37]/15 border border-[#d4af37]/25 text-[#ded6c8] hover:text-[#f6e2a1] transition-all cursor-pointer"
-              >
-                ✦ {sample}
-              </button>
-            ))}
-          </div>
-
-          <div className="grid grid-cols-1 lg:grid-cols-12 gap-3">
-            <div className="lg:col-span-8">
-              <textarea
-                rows={2}
-                value={aiPrompt}
-                onChange={(e) => setAiPrompt(e.target.value)}
-                placeholder="例如：我想第 2–3 天住輕井澤、第 4–5 天河口湖連泊看富士山、第 6 天箱根溫泉，最後四天回東京看聖誕點燈與逛銀座..."
-                className="w-full px-3.5 py-2.5 rounded-xl bg-[#0b0b10] border border-white/15 text-xs text-white placeholder-[#7d766a] focus:outline-none focus:border-[#d4af37]"
-              />
+              <MessageCircle className="w-4 h-4 text-[#d4af37]" />
+              <span>與 AI 策展總監多輪討論・確定方向後再重繪 10 天新路徑與地圖</span>
             </div>
 
-            <div className="lg:col-span-4 flex flex-col justify-between gap-2">
+            <div className="flex items-center gap-2">
               {!import.meta.env.VITE_GEMINI_API_KEY && (
                 <div className="relative">
-                  <KeyRound className="w-3.5 h-3.5 text-[#d4af37] absolute left-3 top-1/2 -translate-y-1/2" />
+                  <KeyRound className="w-3.5 h-3.5 text-[#d4af37] absolute left-2.5 top-1/2 -translate-y-1/2" />
                   <input
                     type="password"
                     value={apiKey}
                     onChange={(e) => setApiKey(e.target.value)}
-                    placeholder="輸入 Gemini API Key (僅存於本次記憶體)"
-                    className="w-full pl-8 pr-3 py-2 rounded-xl bg-[#0b0b10] border border-white/15 text-xs text-white focus:outline-none focus:border-[#d4af37]"
+                    placeholder="Gemini API Key"
+                    className="w-44 pl-8 pr-2.5 py-1.5 rounded-lg bg-[#0b0b10] border border-white/15 text-[11px] text-white focus:outline-none focus:border-[#d4af37]"
                   />
                 </div>
               )}
 
+              {hasUserDiscussion && (
+                <button
+                  type="button"
+                  onClick={handleResetChat}
+                  className="flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-white/[0.04] hover:bg-white/10 border border-white/10 text-[11px] text-[#bfb7a8] cursor-pointer"
+                >
+                  <Trash2 className="w-3 h-3" />
+                  <span>重新討論</span>
+                </button>
+              )}
+            </div>
+          </div>
+
+          {/* 對話紀錄區 */}
+          <div className="max-h-64 overflow-y-auto space-y-2.5 p-3 rounded-xl bg-[#09090d]/90 border border-white/10">
+            {chatMessages.map((msg) => (
+              <div
+                key={msg.id}
+                className={`flex ${msg.role === 'user' ? 'justify-end' : 'justify-start'}`}
+              >
+                <div
+                  className={`max-w-[88%] rounded-2xl px-3.5 py-2.5 text-xs leading-relaxed whitespace-pre-wrap ${
+                    msg.role === 'user'
+                      ? 'bg-[#d4af37]/20 border border-[#d4af37]/45 text-[#fff6e3]'
+                      : 'bg-[#15151e] border border-white/10 text-[#ded6c8]'
+                  }`}
+                >
+                  <div className="text-[10px] font-semibold mb-1 opacity-75 text-[#e5c97b]">
+                    {msg.role === 'user' ? '您' : '✦ AI 策展總監'}
+                  </div>
+                  {msg.content}
+                </div>
+              </div>
+            ))}
+
+            {isDiscussing && (
+              <div className="flex justify-start">
+                <div className="rounded-2xl px-3.5 py-2.5 text-xs bg-[#15151e] border border-white/10 text-[#cfc6b6] flex items-center gap-2">
+                  <Loader2 className="w-3.5 h-3.5 animate-spin text-[#d4af37]" />
+                  <span>策展總監思考與建議中...</span>
+                </div>
+              </div>
+            )}
+            <div ref={chatEndRef} />
+          </div>
+
+          {/* 快速討論起手式 */}
+          {!hasUserDiscussion && (
+            <div className="flex flex-wrap gap-1.5">
+              {AI_ROUTE_PROMPTS.map((sample, i) => (
+                <button
+                  key={i}
+                  type="button"
+                  onClick={() => setAiInput(sample)}
+                  className="text-left text-[11px] px-2.5 py-1 rounded-full bg-white/[0.04] hover:bg-[#d4af37]/15 border border-[#d4af37]/25 text-[#ded6c8] hover:text-[#f6e2a1] transition-all cursor-pointer"
+                >
+                  ✦ {sample}
+                </button>
+              ))}
+            </div>
+          )}
+
+          {/* 輸入與雙動作按鈕（討論 vs 拍板生成） */}
+          <div className="flex flex-col lg:flex-row gap-2.5 items-stretch">
+            <textarea
+              rows={2}
+              value={aiInput}
+              onChange={(e) => setAiInput(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter' && !e.shiftKey) {
+                  e.preventDefault();
+                  if (!isDiscussing && !isGenerating) {
+                    handleSendDiscussion();
+                  }
+                }
+              }}
+              placeholder="輸入想法和 AI 討論（按 Enter 傳送、Shift+Enter 換行）... 例如：我想先問問 11 月底去日光還看得到紅葉嗎？還是改去輕井澤更好？"
+              className="flex-1 px-3.5 py-2.5 rounded-xl bg-[#0b0b10] border border-white/15 text-xs text-white placeholder-[#7d766a] focus:outline-none focus:border-[#d4af37]"
+            />
+
+            <div className="flex flex-row lg:flex-col gap-2 shrink-0 lg:w-64">
               <button
                 type="button"
-                disabled={isGenerating}
+                disabled={isDiscussing || isGenerating || !aiInput.trim()}
+                onClick={() => handleSendDiscussion()}
+                className="flex-1 flex items-center justify-center gap-1.5 px-4 py-2 rounded-xl bg-[#1a1a24] hover:bg-[#232330] border border-[#d4af37]/40 text-[#f6e2a1] text-xs font-medium cursor-pointer disabled:opacity-50"
+              >
+                {isDiscussing ? (
+                  <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                ) : (
+                  <Send className="w-3.5 h-3.5" />
+                )}
+                <span>傳送討論（先聊聊）</span>
+              </button>
+
+              <button
+                type="button"
+                disabled={isGenerating || isDiscussing || (!hasUserDiscussion && !aiInput.trim())}
                 onClick={handleGenerateRoute}
-                className="btn-gold-foil w-full flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl text-xs cursor-pointer disabled:opacity-60"
+                className="btn-gold-foil flex-1 flex items-center justify-center gap-1.5 px-4 py-2 rounded-xl text-xs cursor-pointer disabled:opacity-50"
               >
                 {isGenerating ? (
                   <>
                     <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                    <span>AI 策展並繪製地圖中...</span>
+                    <span>依共識繪製地圖中...</span>
                   </>
                 ) : (
                   <>
                     <Wand2 className="w-3.5 h-3.5" />
-                    <span>生成全新十日路徑並畫上地圖</span>
+                    <span>依討論共識・生成 10 天新路徑</span>
                   </>
                 )}
               </button>

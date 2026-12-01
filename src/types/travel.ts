@@ -118,3 +118,9 @@ export interface TravelProject {
   status: 'active' | 'upcoming';
   coverAccent: string;
 }
+
+export interface RouteChatMessage {
+  id: string;
+  role: 'user' | 'assistant';
+  content: string;
+}

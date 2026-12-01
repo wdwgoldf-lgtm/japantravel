@@ -1,5 +1,5 @@
 import { GoogleGenAI, Type } from '@google/genai';
-import type { DayEnrichedDetail, DayPlan, RoutePreset } from '../types/travel';
+import type { DayEnrichedDetail, DayPlan, RouteChatMessage, RoutePreset } from '../types/travel';
 
 export interface EnrichContext {
   dayIndex: number; // 0-based
@@ -144,17 +144,64 @@ const VALID_AREA_KEYS: DayPlan['areaKey'][] = [
 ];
 
 /**
- * 依據旅人的自然語言需求，使用 Gemini AI 重新規劃完整的 10 天關東行程與精準地圖座標
+ * 與旅人進行多輪行程討論（在正式生成 10 天路徑與重繪地圖前先釐清需求、給出建議）
+ */
+export async function discussRouteWithGemini(
+  messages: RouteChatMessage[],
+  currentDays: DayPlan[],
+  apiKey: string
+): Promise<string> {
+  const ai = new GoogleGenAI({ apiKey });
+
+  const currentSummary = currentDays
+    .map((d, i) => `Day ${i + 1}: ${d.region} — ${d.title}（宿：${d.accommodation.area}）`)
+    .join('\n');
+
+  const systemInstruction = `你是一位專精於「日本東京與關東奢華深度旅誌」的頂級私人旅遊策展總監（媲美 Aman Resorts 禮賓部與 Condé Nast Traveler 編輯）。
+目前旅人正在與你討論 2027 年 11 月 21 日（日）出發、11 月 30 日（二）返程的「10 天 9 夜日本東京與關東秋楓聖誕行程」。
+
+以下是畫面上目前參考的 10 天行程：
+${currentSummary}
+
+你的任務是與旅人進行溫暖、細膩、有邏輯的多輪討論，幫助旅人把心中的想法收斂成理想的路線：
+1. 根據旅人的發言，給予專業且具體的關東秋楓（11 月下旬盛期如明治神宮外苑銀杏、河口湖、高尾山、六義園、鎌倉、箱根、日光／輕井澤）與聖誕點燈建議。
+2. 主動評估動線順暢度、是否建議河口湖連泊 2 晚、哪些天適合自駕或搭 JR 特快、住宿區域氛圍。
+3. 回覆請保持條理清晰、簡潔優雅（可用條列式提案 1~2 個方向讓旅人挑選或微調），全數使用繁體中文，不要輸出 JSON。
+4. 當旅人的方向逐漸明朗時，可溫柔提醒：「如果這個方向符合您的期待，隨時可以點擊下方的『依討論共識・生成 10 天新路徑』，我就會為您重繪完整十天行程與地圖航線！」`;
+
+  const contents = messages.map((m) => ({
+    role: m.role === 'assistant' ? ('model' as const) : ('user' as const),
+    parts: [{ text: m.content }],
+  }));
+
+  const response = await ai.models.generateContent({
+    model: 'gemini-2.5-flash',
+    contents,
+    config: {
+      systemInstruction,
+      temperature: 0.75,
+    },
+  });
+
+  const text = response.text?.trim();
+  if (!text) {
+    throw new Error('Gemini 未回傳討論回覆，請再試一次');
+  }
+  return text;
+}
+
+/**
+ * 依據旅人的自然語言需求（或完整多輪討論紀錄），使用 Gemini AI 重新規劃完整的 10 天關東行程與精準地圖座標
  */
 export async function generateCustomRouteWithGemini(
-  userRequest: string,
+  discussionOrPrompt: string | RouteChatMessage[],
   currentDays: DayPlan[],
   apiKey: string
 ): Promise<RoutePreset> {
   const ai = new GoogleGenAI({ apiKey });
 
   const systemInstruction = `你是一位專精於「日本東京與關東奢華深度旅誌」的頂級私人旅遊策展總監（媲美 Aman Resorts 禮賓部與 Condé Nast Traveler 編輯）。
-你的任務是根據旅人的自由需求，重新規劃「2027 年 11 月 21 日（日）出發、11 月 30 日（二）返程」共 10 天 9 夜的大關東秋楓與聖誕點燈行程。
+你的任務是根據旅人的自由需求或雙方討論共識，重新規劃「2027 年 11 月 21 日（日）出發、11 月 30 日（二）返程」共 10 天 9 夜的大關東秋楓與聖誕點燈行程。
 務必嚴格遵守以下策展原則：
 1. 輸出必須剛好包含 10 天（Day 1 至 Day 10），邏輯連貫、地理順暢、不走回頭路。
 2. 每一天必須附上精準的日本關東實際經緯度座標（lat 約 34.8~36.9，lng 約 138.4~140.5），供互動地圖直接繪製航線與 D1~D10 標記。
@@ -166,13 +213,20 @@ export async function generateCustomRouteWithGemini(
     .map((d, i) => `Day ${i + 1}: ${d.region}（${d.title}）`)
     .join('\n');
 
-  const userPrompt = `旅人對新路徑的願望與需求：
-「${userRequest}」
+  const formattedDiscussion =
+    typeof discussionOrPrompt === 'string'
+      ? `「${discussionOrPrompt}」`
+      : discussionOrPrompt
+          .map((m) => `${m.role === 'user' ? '旅人' : '策展總監'}：${m.content}`)
+          .join('\n\n');
+
+  const userPrompt = `以下是旅人與策展總監的完整討論共識與需求：
+${formattedDiscussion}
 
 （僅供參考目前原本的路徑結構：
 ${currentSummary}）
 
-請為旅人量身打造一組全新的 10 天行程，並為每天填入代表性座標（lat, lng）、住宿建議、亮點與精煉版細化日程（每天至少 3 個 timeline 時段、1~2 間 dining、1 個 shopping）。`;
+請完整吸收上述討論共識，為旅人量身打造一組全新的 10 天行程，並為每天填入代表性座標（lat, lng）、住宿建議、亮點與精煉版細化日程（每天至少 3 個 timeline 時段、1~2 間 dining、1 個 shopping）。`;
 
   const response = await ai.models.generateContent({
     model: 'gemini-2.5-flash',
@@ -379,7 +433,7 @@ ${currentSummary}）
     code: 'AI CUSTOM',
     name: parsed.name || 'AI 專屬策展新路徑',
     enName: parsed.enName || 'AI Curated Bespoke Route',
-    tagline: parsed.tagline || userRequest,
+    tagline: parsed.tagline || '依多輪對話共識量身訂製的十日奢華旅程',
     idealFor: parsed.idealFor || '依您個人渴望即時生成的十日專屬行程',
     accentNote: parsed.accentNote || 'AI 即時策展・含地圖航線標示',
     days: normalizedDays,
