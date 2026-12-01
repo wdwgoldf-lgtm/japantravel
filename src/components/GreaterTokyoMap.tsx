@@ -95,10 +95,9 @@ export const GreaterTokyoMap: React.FC<GreaterTokyoMapProps> = ({
     baseGroup.clearLayers();
 
     if (baseStyle === 'luxury_streets') {
-      // 真實街道圖（含海陸、地形、鐵路、高速公路與地名）+ 暖黑金濾鏡
-      L.tileLayer('https://{s}.basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}{r}.png', {
-        attribution: '&copy; OpenStreetMap &copy; CARTO',
-        subdomains: 'abcd',
+      // 真實街道圖（OpenStreetMap 免金鑰穩定圖磚）+ 暖黑金濾鏡
+      L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
+        attribution: '&copy; OpenStreetMap contributors',
         maxZoom: 19,
         className: 'tile-luxury-dark',
       }).addTo(baseGroup);
