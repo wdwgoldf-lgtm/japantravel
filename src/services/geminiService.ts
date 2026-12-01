@@ -10,6 +10,10 @@ export interface EnrichContext {
   customPreference?: string;
 }
 
+function createGeminiClient(apiKey: string): GoogleGenAI {
+  return new GoogleGenAI({ apiKey, apiVersion: 'v1beta' });
+}
+
 /**
  * 使用 Gemini AI 進行高質感行程深度細化（維持嚴謹 Prompt Engineering 與 Structured Output）
  */
@@ -18,7 +22,7 @@ export async function enrichDayWithGemini(
   context: EnrichContext,
   apiKey: string
 ): Promise<DayEnrichedDetail> {
-  const ai = new GoogleGenAI({ apiKey });
+  const ai = createGeminiClient(apiKey);
 
   const systemInstruction = `你是一位專精於「日本東京與關東奢華深度旅誌」的頂級私人旅遊策展總監（媲美 Aman Resorts 禮賓部與 Condé Nast Traveler 編輯）。
 你的任務是為旅人細化 2027 年 11 月下旬（11/21 週日起十天）的單日行程，務必考量：
@@ -151,7 +155,7 @@ export async function discussRouteWithGemini(
   currentDays: DayPlan[],
   apiKey: string
 ): Promise<string> {
-  const ai = new GoogleGenAI({ apiKey });
+  const ai = createGeminiClient(apiKey);
 
   const currentSummary = currentDays
     .map((d, i) => `Day ${i + 1}: ${d.region} — ${d.title}（宿：${d.accommodation.area}）`)
@@ -198,7 +202,7 @@ export async function generateCustomRouteWithGemini(
   currentDays: DayPlan[],
   apiKey: string
 ): Promise<RoutePreset> {
-  const ai = new GoogleGenAI({ apiKey });
+  const ai = createGeminiClient(apiKey);
 
   const systemInstruction = `你是一位專精於「日本東京與關東奢華深度旅誌」的頂級私人旅遊策展總監（媲美 Aman Resorts 禮賓部與 Condé Nast Traveler 編輯）。
 你的任務是根據旅人的自由需求或雙方討論共識，重新規劃「2027 年 11 月 21 日（日）出發、11 月 30 日（二）返程」共 10 天 9 夜的大關東秋楓與聖誕點燈行程。
